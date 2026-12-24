@@ -1,21 +1,27 @@
 # debian-weakkeys
 
 A standalone, zero-dependency Go module that embeds the Debian OpenSSL weak-key
-blacklists (CVE-2008-0166, RSA 512/1024/2048/4096) as tightly packed, strictly
+blacklists (CVE-2008-0166, RSA 1024/2048/3072/4096) as tightly packed, strictly
 sorted 10-byte binary records while exposing a drop-in `io/fs.FS` compatible
 with `github.com/jsandas/tls-vuln-checker/v2/vulnerabilities/debianweakkey`.
 
 ## Dataset Provenance
 
-The embedded binary files are derived directly from the upstream Debian
-packages:
+The embedded binary files come from two upstream sources:
 
-- `openssl-blacklist_0.5-3_all.deb`
-- `openssl-blacklist-extra_0.5-3_all.deb`
+- RSA-1024 from Debian's `openssl-blacklist_0.5-3_all.deb` package.
+- RSA-2048, RSA-3072 and RSA-4096 converted from the independently generated
+  [`CVE-2008-0166/openssl_blocklists`](https://github.com/CVE-2008-0166/openssl_blocklists)
+  repository (pinned commit `6fdd1f40e10b0c140406643ea77cdefa289caeef`).
+  For each key size, the `le32`, `le64` and `be32` per-architecture
+  `blocklist-<size>.db` files are combined: the full 40-character SHA-1 in
+  each line is truncated to its last 20 hex characters, then sorted and
+  checked for duplicates.
 
-Each non-comment line in Debian's `blacklist.RSA-{512,1024,2048,4096}` files
-is 20 lowercase hexadecimal characters representing the lower 80 bits
-(10 bytes) of `SHA-1("Modulus=" + UPPER_HEX(N) + "\n")`.
+Each resulting line is 20 lowercase hexadecimal characters representing the
+lower 80 bits (10 bytes) of `SHA-1("Modulus=" + UPPER_HEX(N) + "\n")`.
+For the overlapping sizes (RSA-2048 and RSA-4096), this conversion reproduces
+the Debian package's entries exactly.
 
 ## Binary Format
 
@@ -25,7 +31,7 @@ delimiters:
 
 | Property | Value |
 | --- | --- |
-| Supported RSA key sizes | 512, 1024, 2048, 4096 |
+| Supported RSA key sizes | 1024, 2048, 3072, 4096 |
 | Record size | 10 bytes (80 bits) |
 | Records per file | 294,912 |
 | Exact size per file | 2,949,120 bytes (~2.81 MiB) |
@@ -39,8 +45,8 @@ module download size by more than half.
 
 ### Drop-in Integration with `tls-vuln-checker`
 
-`weakkeys.FS()` exposes virtual plaintext files (`blacklist.RSA-512`,
-`blacklist.RSA-1024`, `blacklist.RSA-2048`, `blacklist.RSA-4096`) whose opened
+`weakkeys.FS()` exposes virtual plaintext files (`blacklist.RSA-1024`,
+`blacklist.RSA-2048`, `blacklist.RSA-3072`, `blacklist.RSA-4096`) whose opened
 file handles implement `io.ReaderAt` and `io.Seeker`. Only the requested byte
 range is formatted to lowercase hex on the fly, so `tls-vuln-checker` can run
 an O(log N) binary search with zero heap allocations and no code changes:
@@ -98,12 +104,13 @@ raw, err := fs.ReadFile(weakkeys.BinFS(), "blacklist.RSA-2048.bin")
 
 ## Reproducing and Verifying the Data
 
-The upstream `.deb` packages and extracted plaintext files are downloaded to
-`upstream/` (ignored by `.gitignore` so they are never packaged by the Go
-module proxy).
+The upstream `.deb` package, `openssl_blocklists` `.db` files, and converted
+plaintext files are downloaded to `upstream/` (ignored by `.gitignore` so they
+are never packaged by the Go module proxy).
 
-To download the upstream packages, regenerate `data/*.bin` and
-`CHECKSUMS.sha256`, and verify everything end-to-end:
+To download the upstream data, convert the `openssl_blocklists` files,
+regenerate `data/*.bin` and `CHECKSUMS.sha256`, and verify everything
+end-to-end:
 
 ```bash
 make fetch
@@ -139,7 +146,8 @@ make security  # gosec ./...
 
 - The Go code in this repository is licensed under the MIT License — see
   [LICENSE](LICENSE).
-- The upstream Debian OpenSSL weak-key blacklist data in `data/*.bin` is
-  derived from Debian's `openssl-blacklist` 0.5-3 packages and remains subject
-  to Debian's upstream copyright and GPL-3 notice — see
-  [UPSTREAM_COPYRIGHT](UPSTREAM_COPYRIGHT).
+- The RSA-1024 blacklist data in `data/blacklist.RSA-1024.bin` is derived from
+  Debian's `openssl-blacklist` 0.5-3 package and remains subject to Debian's
+  upstream copyright and GPL-3 notice — see [UPSTREAM_COPYRIGHT](UPSTREAM_COPYRIGHT).
+- The RSA-2048, RSA-3072 and RSA-4096 blacklist data is derived from
+  `CVE-2008-0166/openssl_blocklists`; see that repository for provenance.

@@ -6,13 +6,13 @@ This file specifies the module invariants, coding standards, and required checks
 
 - **Module path**: `github.com/jsandas/debian-weakkeys`
 - **Zero dependencies**: Runtime and tooling (`cmd/pack`) must use the Go standard library only. Do not add external dependencies to `go.mod`.
-- **Embedded data format**: `data/blacklist.RSA-{512,1024,2048,4096}.bin` store Debian `openssl-blacklist` 0.5-3 (CVE-2008-0166) hashes as contiguous, tightly packed, strictly ascending 10-byte binary records with no header or delimiters (294,912 records / 2,949,120 bytes per file).
+- **Embedded data format**: `data/blacklist.RSA-{1024,2048,3072,4096}.bin` store Debian `openssl-blacklist` (CVE-2008-0166) hashes as contiguous, tightly packed, strictly ascending 10-byte binary records with no header or delimiters (294,912 records / 2,949,120 bytes per file). RSA-1024 comes from Debian's `openssl-blacklist` 0.5-3 package; RSA-2048/3072/4096 are converted from `CVE-2008-0166/openssl_blocklists`.
 - **Ignore upstream scratch files**: `upstream/` (downloaded `.deb` archives and extracted plaintext files) is listed in `.gitignore` and must never be committed, keeping Go module proxy downloads compact.
 - **Public API contract**:
   - `FS()` provides a drop-in `io/fs.FS` compatible with `github.com/jsandas/tls-vuln-checker/v2/vulnerabilities/debianweakkey`. It implements `fs.ReadDirFS` and `fs.StatFS`, passes `testing/fstest.TestFS`, and opens files implementing `io.ReaderAt` and `io.Seeker` that format requested ranges on the fly.
   - `BinFS()` exposes the raw embedded `data/blacklist.RSA-*.bin` files rooted at the filenames.
   - `Contains(keySize int, suffix [10]byte) (bool, error)` performs an O(log N) binary search over embedded records with 0 heap allocations per call.
-  - `SupportedKeySizes()` returns a fresh copy of `[]int{512, 1024, 2048, 4096}`.
+  - `SupportedKeySizes()` returns a fresh copy of `[]int{1024, 2048, 3072, 4096}`.
 - **Licensing separation**: Go code is MIT-licensed (`LICENSE`), while embedded blacklist data retains Debian's upstream notice (`UPSTREAM_COPYRIGHT`).
 
 ## Required Checks for Agents

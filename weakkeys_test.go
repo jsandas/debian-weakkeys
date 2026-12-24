@@ -35,9 +35,9 @@ func mustDecodeSuffix(t *testing.T, hexStr string) [10]byte {
 func TestFS_TestFS(t *testing.T) {
 	if err := fstest.TestFS(
 		FS(),
-		"blacklist.RSA-512",
 		"blacklist.RSA-1024",
 		"blacklist.RSA-2048",
+		"blacklist.RSA-3072",
 		"blacklist.RSA-4096",
 	); err != nil {
 		t.Fatalf("fstest.TestFS(FS()) failed: %v", err)
@@ -45,9 +45,9 @@ func TestFS_TestFS(t *testing.T) {
 
 	if err := fstest.TestFS(
 		BinFS(),
-		"blacklist.RSA-512.bin",
 		"blacklist.RSA-1024.bin",
 		"blacklist.RSA-2048.bin",
+		"blacklist.RSA-3072.bin",
 		"blacklist.RSA-4096.bin",
 	); err != nil {
 		t.Fatalf("fstest.TestFS(BinFS()) failed: %v", err)
@@ -273,12 +273,12 @@ func TestVirtualFile_ReaderAtAndSeeker(t *testing.T) {
 
 func TestContainsAndFS_Correctness(t *testing.T) {
 	sizes := SupportedKeySizes()
-	if len(sizes) != 4 || sizes[0] != 512 || sizes[1] != 1024 || sizes[2] != 2048 || sizes[3] != 4096 {
+	if len(sizes) != 4 || sizes[0] != 1024 || sizes[1] != 2048 || sizes[2] != 3072 || sizes[3] != 4096 {
 		t.Fatalf("unexpected SupportedKeySizes: %v", sizes)
 	}
 	// Mutating the returned slice must not affect subsequent calls.
 	sizes[0] = 999
-	if SupportedKeySizes()[0] != 512 {
+	if SupportedKeySizes()[0] != 1024 {
 		t.Fatalf("SupportedKeySizes did not return a fresh copy")
 	}
 
@@ -342,13 +342,14 @@ func TestContainsAndFS_Correctness(t *testing.T) {
 		})
 	}
 
-	t.Run("known weak Debian RSA-1024 and RSA-2048 entries", func(t *testing.T) {
+	t.Run("known weak Debian RSA-1024, RSA-2048, and RSA-3072 entries", func(t *testing.T) {
 		known := []struct {
 			keySize int
 			hexHash string
 		}{
 			{1024, "00005890bc78bcbee3ca"},
 			{2048, "00006aa0ce2cd60e6660"},
+			{3072, "00000d76363e394f6410"},
 		}
 		for _, tc := range known {
 			suffix := mustDecodeSuffix(t, tc.hexHash)
@@ -416,7 +417,7 @@ func TestContainsAndFS_Correctness(t *testing.T) {
 
 	t.Run("unsupported key sizes", func(t *testing.T) {
 		var suffix [10]byte
-		for _, size := range []int{0, -1, 768, 3072, 8192} {
+		for _, size := range []int{0, -1, 512, 768, 8192} {
 			found, err := Contains(size, suffix)
 			if found {
 				t.Fatalf("Contains(%d) returned true", size)
