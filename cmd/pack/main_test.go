@@ -197,3 +197,134 @@ func Test_verifyFile_errors(t *testing.T) {
 		}
 	})
 }
+
+func Test_parseOpenSSLBlocklistLine(t *testing.T) {
+	validHash := strings.Repeat("0", 20) + "0000000000000000000a"
+	got, err := parseOpenSSLBlocklistLine("2048 123 rnd i386 "+validHash, 2048)
+	if err != nil {
+		t.Fatalf("parseOpenSSLBlocklistLine returned unexpected error: %v", err)
+	}
+	if got != "0000000000000000000a" {
+		t.Fatalf("expected suffix %q, got %q", "0000000000000000000a", got)
+	}
+
+	tests := []struct {
+		name    string
+		line    string
+		size    int
+		wantErr string
+	}{
+		{
+			name:    "wrong field count",
+			line:    "2048 123 rnd i386",
+			size:    2048,
+			wantErr: "expected 5 fields",
+		},
+		{
+			name:    "wrong key size",
+			line:    "4096 123 rnd i386 " + validHash,
+			size:    2048,
+			wantErr: "does not match expected 2048",
+		},
+		{
+			name:    "short hash",
+			line:    "2048 123 rnd i386 " + validHash[1:],
+			size:    2048,
+			wantErr: "expected 40 hex characters",
+		},
+		{
+			name:    "uppercase hash",
+			line:    "2048 123 rnd i386 " + strings.Repeat("A", 40),
+			size:    2048,
+			wantErr: "invalid lowercase hex",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := parseOpenSSLBlocklistLine(tc.line, tc.size)
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("expected error containing %q, got %v", tc.wantErr, err)
+			}
+		})
+	}
+}
+
+func Test_convertDir(t *testing.T) {
+	inDir := t.TempDir()
+	outDir := t.TempDir()
+
+	writeDB := func(arch, name string, lines []string) {
+		t.Helper()
+		dir := filepath.Join(inDir, arch)
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+			t.Fatalf("write %s: %v", path, err)
+		}
+	}
+
+	prefix := strings.Repeat("a", 20)
+	writeDB("le32", "blocklist-2048.db", []string{
+		"2048 0 rnd i386 " + prefix + "00000000000000000003",
+		"2048 1 nornd i386 " + prefix + "00000000000000000002",
+	})
+	writeDB("be32", "blocklist-2048.db", []string{
+		"2048 0 rnd ppc64 " + prefix + "00000000000000000001",
+		"2048 1 nornd ppc64 " + prefix + "00000000000000000004",
+	})
+	writeDB("le64", "blocklist-3072.db", []string{
+		"3072 0 rnd x86_64 " + strings.Repeat("f", 20) + "ffffffffffffffffffff",
+	})
+
+	if err := convertDir(inDir, outDir); err != nil {
+		t.Fatalf("convertDir failed: %v", err)
+	}
+
+	want2048 := "00000000000000000001000000000000000000020000000000000000000300000000000000000004"
+	f, err := os.Open(filepath.Join(outDir, "blacklist.RSA-2048"))
+	if err != nil {
+		t.Fatalf("open converted RSA-2048: %v", err)
+	}
+	defer func() { _ = f.Close() }()
+	packed, count, err := parsePlaintext(f)
+	if err != nil {
+		t.Fatalf("parse converted RSA-2048: %v", err)
+	}
+	if count != 4 {
+		t.Fatalf("expected 4 RSA-2048 records, got %d", count)
+	}
+	if got := hex.EncodeToString(packed); got != want2048 {
+		t.Fatalf("converted RSA-2048 mismatch:\n got: %s\nwant: %s", got, want2048)
+	}
+
+	data3072, err := os.ReadFile(filepath.Join(outDir, "blacklist.RSA-3072"))
+	if err != nil {
+		t.Fatalf("read converted RSA-3072: %v", err)
+	}
+	if !strings.Contains(string(data3072), "\nffffffffffffffffffff\n") {
+		t.Fatalf("converted RSA-3072 missing expected suffix:\n%s", data3072)
+	}
+}
+
+func Test_convertDir_rejectsDuplicateEntries(t *testing.T) {
+	inDir := t.TempDir()
+	outDir := t.TempDir()
+	dir := filepath.Join(inDir, "le32")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	hash := strings.Repeat("a", 40)
+	lines := []string{
+		"2048 0 rnd i386 " + hash,
+		"2048 1 rnd i386 " + hash,
+	}
+	path := filepath.Join(dir, "blocklist-2048.db")
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := convertDir(inDir, outDir); err == nil || !strings.Contains(err.Error(), "duplicate entry") {
+		t.Fatalf("expected duplicate entry error, got %v", err)
+	}
+}

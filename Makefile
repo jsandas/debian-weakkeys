@@ -5,49 +5,51 @@ DATA_DIR := data
 CHECKSUMS_FILE := CHECKSUMS.sha256
 
 DEB_BASE := openssl-blacklist_0.5-3_all.deb
-DEB_EXTRA := openssl-blacklist-extra_0.5-3_all.deb
 DEB_BASE_URL := http://launchpadlibrarian.net/74015798/$(DEB_BASE)
-DEB_EXTRA_URL := http://launchpadlibrarian.net/74015799/$(DEB_EXTRA)
+DEB_BLACKLIST_FILES := blacklist.RSA-1024
 
-BLACKLIST_FILES := \
-	blacklist.RSA-512 \
-	blacklist.RSA-1024 \
-	blacklist.RSA-2048 \
-	blacklist.RSA-4096
+OPENSSL_BLOCKLISTS_COMMIT := 6fdd1f40e10b0c140406643ea77cdefa289caeef
+OPENSSL_BLOCKLISTS_ARCHES := le32 le64 be32
+OPENSSL_BLOCKLIST_SIZES := 2048 3072 4096
+OPENSSL_BLOCKLISTS_DIR := $(UPSTREAM_DIR)/openssl_blocklists
+OPENSSL_BLOCKLISTS_URL := https://raw.githubusercontent.com/CVE-2008-0166/openssl_blocklists/$(OPENSSL_BLOCKLISTS_COMMIT)
+
+BLACKLIST_SIZES := 1024 $(OPENSSL_BLOCKLIST_SIZES)
+BLACKLIST_FILES := $(addprefix blacklist.RSA-,$(BLACKLIST_SIZES))
 
 CHECKSUM_TARGETS := \
 	$(UPSTREAM_DIR)/$(DEB_BASE) \
-	$(UPSTREAM_DIR)/$(DEB_EXTRA) \
-	$(UPSTREAM_DIR)/blacklist.RSA-512 \
-	$(UPSTREAM_DIR)/blacklist.RSA-1024 \
-	$(UPSTREAM_DIR)/blacklist.RSA-2048 \
-	$(UPSTREAM_DIR)/blacklist.RSA-4096 \
-	$(DATA_DIR)/blacklist.RSA-512.bin \
-	$(DATA_DIR)/blacklist.RSA-1024.bin \
-	$(DATA_DIR)/blacklist.RSA-2048.bin \
-	$(DATA_DIR)/blacklist.RSA-4096.bin
+	$(foreach size,$(BLACKLIST_SIZES),$(UPSTREAM_DIR)/blacklist.RSA-$(size)) \
+	$(foreach size,$(OPENSSL_BLOCKLIST_SIZES),$(foreach arch,$(OPENSSL_BLOCKLISTS_ARCHES),$(OPENSSL_BLOCKLISTS_DIR)/$(arch)/blocklist-$(size).db)) \
+	$(foreach size,$(BLACKLIST_SIZES),$(DATA_DIR)/blacklist.RSA-$(size).bin)
 
 SHA256 := $(shell command -v sha256sum >/dev/null 2>&1 && echo "sha256sum" || echo "shasum -a 256")
 
 fetch:
 	mkdir -p $(UPSTREAM_DIR)
 	curl -fsSL $(DEB_BASE_URL) -o $(UPSTREAM_DIR)/$(DEB_BASE)
-	curl -fsSL $(DEB_EXTRA_URL) -o $(UPSTREAM_DIR)/$(DEB_EXTRA)
+	rm -f $(UPSTREAM_DIR)/blacklist.RSA-*
 	rm -rf $(UPSTREAM_DIR)/extract
 	mkdir -p $(UPSTREAM_DIR)/extract
 	@if command -v dpkg-deb >/dev/null 2>&1; then \
 		dpkg-deb -x $(UPSTREAM_DIR)/$(DEB_BASE) $(UPSTREAM_DIR)/extract; \
-		dpkg-deb -x $(UPSTREAM_DIR)/$(DEB_EXTRA) $(UPSTREAM_DIR)/extract; \
 	else \
-		mkdir -p $(UPSTREAM_DIR)/extract/deb1 $(UPSTREAM_DIR)/extract/deb2; \
+		mkdir -p $(UPSTREAM_DIR)/extract/deb1; \
 		(cd $(UPSTREAM_DIR)/extract/deb1 && ar x ../../$(DEB_BASE) && tar -xf data.tar.* -C ..); \
-		(cd $(UPSTREAM_DIR)/extract/deb2 && ar x ../../$(DEB_EXTRA) && tar -xf data.tar.* -C ..); \
 	fi
-	@for f in $(BLACKLIST_FILES); do \
+	@for f in $(DEB_BLACKLIST_FILES); do \
 		cp $(UPSTREAM_DIR)/extract/usr/share/openssl-blacklist/$$f $(UPSTREAM_DIR)/$$f; \
 	done
 	cp $(UPSTREAM_DIR)/extract/usr/share/doc/openssl-blacklist/copyright UPSTREAM_COPYRIGHT
 	rm -rf $(UPSTREAM_DIR)/extract
+	rm -rf $(OPENSSL_BLOCKLISTS_DIR)
+	@for size in $(OPENSSL_BLOCKLIST_SIZES); do \
+		for arch in $(OPENSSL_BLOCKLISTS_ARCHES); do \
+			mkdir -p $(OPENSSL_BLOCKLISTS_DIR)/$$arch; \
+			curl -fsSL $(OPENSSL_BLOCKLISTS_URL)/$$arch/blocklist-$$size.db -o $(OPENSSL_BLOCKLISTS_DIR)/$$arch/blocklist-$$size.db; \
+		done; \
+	done
+	go run ./cmd/pack -convert -in $(OPENSSL_BLOCKLISTS_DIR) -out $(UPSTREAM_DIR)
 
 generate:
 	go run ./cmd/pack -in $(UPSTREAM_DIR) -out $(DATA_DIR)
@@ -100,7 +102,7 @@ security:
 
 help:
 	@echo "Available targets:"
-	@echo "  fetch        - Download Debian openssl-blacklist .deb packages and extract files"
+	@echo "  fetch        - Download Debian openssl-blacklist .deb and openssl_blocklists .db files, then convert"
 	@echo "  generate     - Pack plaintext blacklists into data/*.bin and write CHECKSUMS.sha256"
 	@echo "  verify       - Round-trip verify data/*.bin against upstream/ and check CHECKSUMS.sha256"
 	@echo "  test         - Run tests with race detector"

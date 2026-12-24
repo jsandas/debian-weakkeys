@@ -1,5 +1,5 @@
 // Package weakkeys embeds the Debian OpenSSL weak-key blacklists
-// (CVE-2008-0166, RSA 512/1024/2048/4096) as tightly packed, strictly sorted
+// (CVE-2008-0166, RSA 1024/2048/3072/4096) as tightly packed, strictly sorted
 // 10-byte binary records and exposes a drop-in io/fs.FS virtual-text adapter
 // alongside direct binary search lookups.
 package weakkeys
@@ -93,11 +93,6 @@ func (e *blacklistEntry) fileInfo() virtualFileInfo {
 }
 
 var (
-	entry512 = &blacklistEntry{
-		keySize:     512,
-		virtualName: "blacklist.RSA-512",
-		binPath:     "data/blacklist.RSA-512.bin",
-	}
 	entry1024 = &blacklistEntry{
 		keySize:     1024,
 		virtualName: "blacklist.RSA-1024",
@@ -107,6 +102,11 @@ var (
 		keySize:     2048,
 		virtualName: "blacklist.RSA-2048",
 		binPath:     "data/blacklist.RSA-2048.bin",
+	}
+	entry3072 = &blacklistEntry{
+		keySize:     3072,
+		virtualName: "blacklist.RSA-3072",
+		binPath:     "data/blacklist.RSA-3072.bin",
 	}
 	entry4096 = &blacklistEntry{
 		keySize:     4096,
@@ -119,18 +119,18 @@ var (
 var sortedEntries = []*blacklistEntry{
 	entry1024,
 	entry2048,
+	entry3072,
 	entry4096,
-	entry512,
 }
 
 func entryByKeySize(keySize int) (*blacklistEntry, bool) {
 	switch keySize {
-	case 512:
-		return entry512, true
 	case 1024:
 		return entry1024, true
 	case 2048:
 		return entry2048, true
+	case 3072:
+		return entry3072, true
 	case 4096:
 		return entry4096, true
 	default:
@@ -140,12 +140,12 @@ func entryByKeySize(keySize int) (*blacklistEntry, bool) {
 
 func entryByName(name string) (*blacklistEntry, bool) {
 	switch name {
-	case entry512.virtualName:
-		return entry512, true
 	case entry1024.virtualName:
 		return entry1024, true
 	case entry2048.virtualName:
 		return entry2048, true
+	case entry3072.virtualName:
+		return entry3072, true
 	case entry4096.virtualName:
 		return entry4096, true
 	default:
@@ -156,7 +156,7 @@ func entryByName(name string) (*blacklistEntry, bool) {
 // SupportedKeySizes returns a fresh slice of supported RSA key sizes in
 // ascending numerical order.
 func SupportedKeySizes() []int {
-	return []int{512, 1024, 2048, 4096}
+	return []int{1024, 2048, 3072, 4096}
 }
 
 // BinFS returns an fs.FS rooted at the embedded packed binary files
@@ -166,7 +166,7 @@ func BinFS() fs.FS {
 }
 
 // FS returns an immutable fs.FS exposing virtual plaintext blacklist files
-// (blacklist.RSA-512, blacklist.RSA-1024, blacklist.RSA-2048,
+// (blacklist.RSA-1024, blacklist.RSA-2048, blacklist.RSA-3072,
 // blacklist.RSA-4096). Opened files implement io.ReaderAt and io.Seeker and
 // format only the requested byte range on the fly from the embedded 10-byte
 // binary records.
